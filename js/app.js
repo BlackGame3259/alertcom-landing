@@ -1,8 +1,9 @@
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const esc = AC.esc, ic = AC.ic;
+  const DEF_F = () => ({ q: '', cat: '', zona: 'sector', fecha: '', estado: '' });
   AC.ui = {
-    f: { q: '', cat: '', zona: 'todas', fecha: '', estado: '' }, view: 'lista', feed: 'todos', rank: 7, W: null, draftComment: '', showPhoto: null,
+    f: DEF_F(), view: 'lista', feed: 'todos', feedZona: 'sector', showClosed: false, rank: 7, W: null, draftComment: '', showPhoto: null,
     mis: { tab: 'mios', fecha: '', estado: '' }, cq: '', period: 7, bcat: ''
   };
   const ui = AC.ui, main = $('#contenido'), dlg = $('#dlg');
@@ -17,12 +18,23 @@
   };
   const localNow = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
   const newLocalId = () => 'LOC-' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase();
-  const newW = () => ({ localId: newLocalId(), step: 1, cat: '', desc: '', eventAt: localNow(), photo: null, mode: 'mapa', point: null, pointOk: false, district: AC.s.community.d, sector: AC.s.community.s, address: '', ref: '', dupOk: false });
+  const newW = () => ({ v: 2, localId: newLocalId(), step: 1, cat: '', desc: '', eventAt: localNow(), photo: null, mode: 'mapa', point: null, pointOk: false, autoAddr: false, district: AC.s.community.d, sector: AC.s.community.s, address: '', ref: '', dupOk: false });
+  // Mapa ilustrativo: calles dibujadas en mapBase (views.js). Convierte el punto en una dirección legible.
+  const H_ST = [['Calle Los Olivos', 14], ['Av. Los Pinos', 32], ['Jr. Las Flores', 50]], V_ST = [['Jr. Huáscar', 12], ['Av. Principal', 40], ['Calle San Martín', 66]];
+  const placeOf = p => {
+    const h = H_ST.map(([n, y0]) => [n, Math.abs(p.y - (y0 - p.x * .12))]).sort((a, b) => a[1] - b[1])[0][0];
+    const v = V_ST.map(([n, x0]) => [n, Math.abs(p.x - (x0 + p.y * 7 / 60))]).sort((a, b) => a[1] - b[1])[0][0];
+    return `${h}, cerca de ${v}`;
+  };
+  const setPoint = p => {
+    const W = ui.W; W.point = p; W.pointOk = false;
+    if (!W.address.trim() || W.autoAddr) { W.address = placeOf(p); W.autoAddr = true; }
+  };
 
   AC.findDups = W => AC.s.incidents.filter(i => i.cat === W.cat && i.district === W.district && i.sector === W.sector && i.status !== 'Cerrado' && Date.now() - new Date(i.createdAt) < 48 * 36e5 && i.localId !== W.localId).slice(0, 3);
 
   const NAV = [['#/inicio', 'home', 'Inicio'], ['#/mis-reportes', 'doc', 'Mis Reportes'], ['#/feed', 'feed', 'Feed'], ['#/perfil', 'user', 'Perfil']];
-  const NAV2 = [['#/ranking', 'trophy', 'Ranking'], ['#/alertas', 'bell', 'Notificaciones'], ['#/pendientes', 'queue', 'Pendientes'], ['#/comunidad', 'users', 'Comunidad'], ['#/respuesta', 'shield', 'Respuesta']];
+  const NAV2 = [['#/ranking', 'trophy', 'Prioridades'], ['#/alertas', 'bell', 'Notificaciones'], ['#/pendientes', 'queue', 'Pendientes'], ['#/comunidad', 'users', 'Comunidad'], ['#/respuesta', 'shield', 'Respuesta']];
   const curBase = () => (location.hash || '#/').split('/').slice(0, 2).join('/');
   const unread = () => AC.s.alerts.filter(a => !a.read).length;
   const link = ([h, i, l]) => {
@@ -68,17 +80,20 @@
   const validStep = n => {
     const W = ui.W;
     if (n === 1 && !W.cat) { $('#w-cat-err').textContent = 'Elige una categoría para continuar.'; $('.cat', main).focus(); return false; }
-    if (n === 2) {
+    if (n === 1) {
+      $('#w-cat-err').textContent = '';
       const len = W.desc.trim().length;
       if (len < 10 || len > 500) { setErr('w-desc', len < 10 ? 'Escribe al menos 10 caracteres.' : 'Usa como máximo 500 caracteres.'); return false; }
       setErr('w-desc', '');
       if (!W.eventAt || new Date(W.eventAt) > new Date(Date.now() + 6e4)) { setErr('w-event', 'Indica una hora que no sea futura.'); return false; }
       setErr('w-event', '');
     }
-    if (n === 3) {
+    if (n === 2) {
+      const map = W.mode === 'mapa' && !AC.s.mapFail;
+      if (map && !W.point) { $('#w-map-err').textContent = 'Toca el mapa para marcar el lugar, o elige “Por escrito”.'; $('#w-map')?.focus(); return false; }
+      if (map) { W.pointOk = true; if (!W.address.trim() && !W.ref.trim()) { W.address = placeOf(W.point); W.autoAddr = true; } }
       if (!W.address.trim() && !W.ref.trim()) { setErr('w-address', 'Indica una dirección o una referencia: el lugar es necesario.'); return false; }
       setErr('w-address', '');
-      if (W.mode === 'mapa' && !AC.s.mapFail && !W.pointOk) { $('#w-map-err').textContent = 'Selecciona y confirma un punto, o elige “Por escrito”.'; $('#w-map')?.focus(); return false; }
       if (W.mode === 'mapa' && AC.s.mapFail) W.mode = 'texto';
     }
     return true;
@@ -146,14 +161,15 @@
     'dlg-close': closeDlg,
     'land-signal'() { ui.landOff = !ui.landOff; $('#l-ticket-slot').innerHTML = AC.ticket(); $('.l-signal')?.focus(); },
     'filter-cat'(_, b) { ui.f.cat = ui.f.cat === b.dataset.v ? '' : b.dataset.v; document.querySelectorAll('[data-action="filter-cat"]').forEach(x => { const on = x.dataset.v === ui.f.cat; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); refreshResults(); },
-    'chip-off'(_, b) { const k = b.dataset.k; ui.f[k] = k === 'zona' ? 'todas' : ''; keepRender(); },
-    'clear-filters'() { ui.f = { q: '', cat: '', zona: 'todas', fecha: '', estado: '' }; keepRender(); },
+    'chip-off'(_, b) { const k = b.dataset.k; ui.f[k] = k === 'zona' ? 'sector' : ''; keepRender(); },
+    'clear-filters'() { ui.f = DEF_F(); keepRender(); },
+    'zona-distrito'() { ui.f.zona = 'distrito'; keepRender(); },
+    'feed-zona'(_, b) { ui.feedZona = b.dataset.v; keepRender(); },
     view(_, b) { ui.view = b.dataset.v; keepRender(); },
     feed(_, b) { ui.feed = b.dataset.v; keepRender(); },
     'mis-tab'(_, b) { ui.mis.tab = b.dataset.v; keepRender(); },
     'w-cat'(_, b) { ui.W.cat = b.dataset.v; ui.W.dupOk = false; keepRender(); $(`[data-v="${b.dataset.v}"]`, main)?.focus(); },
     'w-next'() { if (validStep(ui.W.step)) toStep(ui.W.step + 1); },
-    'w-nophoto'() { ui.W.photo = null; if (validStep(2)) toStep(3); },
     'w-back'() { toStep(ui.W.step - 1); },
     'w-go'(_, b) { toStep(+b.dataset.v); },
     'w-photo-rm'() { ui.W.photo = null; keepRender(); toast('Foto retirada.'); },
@@ -165,7 +181,7 @@
       else { const m = 'No se pudo guardar en este dispositivo. Tus datos siguen en pantalla.'; toast(m, 'bad'); }
     },
     'w-send': send,
-    'q-open'(_, b) { const q = AC.s.queue.find(x => x.localId === b.dataset.id); if (q) { ui.W = JSON.parse(JSON.stringify(q.data)); location.hash = '#/reportar'; } },
+    'q-open'(_, b) { const q = AC.s.queue.find(x => x.localId === b.dataset.id); if (q) { ui.W = JSON.parse(JSON.stringify(q.data)); if (ui.W.v !== 2) { ui.W.step = Math.max(1, ui.W.step - 1); ui.W.v = 2; } location.hash = '#/reportar'; } },
     'q-retry'(_, b) { retry(b.dataset.id); },
     'q-share'() { toast('Este reporte todavía no tiene enlace público.', 'warn'); },
     'q-del'(_, b) { openDlg(`<h2 id="dlg-title">¿Eliminar este reporte guardado?</h2><p>Se borrará solo este registro de tu dispositivo. Esta acción no se puede deshacer.</p><div class="row wrap"><button class="btn danger" data-action="q-del-ok" data-id="${esc(b.dataset.id)}">Eliminar</button><button class="btn" data-action="dlg-close">Cancelar</button></div>`); },
@@ -237,8 +253,8 @@
     const map = e.target.closest('#w-map');
     if (map) {
       const r = map.getBoundingClientRect();
-      ui.W.point = { x: +((e.clientX - r.left) / r.width * 100).toFixed(1), y: +((e.clientY - r.top) / r.height * 60).toFixed(1) };
-      ui.W.pointOk = false; keepRender(); $('#w-map')?.focus(); return;
+      setPoint({ x: +((e.clientX - r.left) / r.width * 100).toFixed(1), y: +((e.clientY - r.top) / r.height * 60).toFixed(1) });
+      keepRender(); $('#w-map')?.focus(); return;
     }
     const b = e.target.closest('[data-action]');
     if (!b) return;
@@ -253,14 +269,14 @@
     if (!d) return;
     e.preventDefault();
     const p = ui.W.point || { x: 50, y: 30 };
-    ui.W.point = { x: Math.min(98, Math.max(2, p.x + d[0])), y: Math.min(58, Math.max(10, p.y + d[1])) };
-    ui.W.pointOk = false; keepRender(); $('#w-map')?.focus();
+    setPoint({ x: Math.min(98, Math.max(2, p.x + d[0])), y: Math.min(58, Math.max(10, p.y + d[1])) });
+    keepRender(); $('#w-map')?.focus();
   });
 
   document.addEventListener('input', e => {
     const t = e.target;
     if (t.dataset.filter === 'q') { ui.f.q = t.value; refreshResults(); }
-    if (t.dataset.w) { ui.W[t.dataset.w] = t.value; ui.W.dupOk = false; if (t.id === 'w-desc') $('#w-n').textContent = t.value.length; }
+    if (t.dataset.w) { ui.W[t.dataset.w] = t.value; ui.W.dupOk = false; if (t.id === 'w-address') ui.W.autoAddr = false; if (t.id === 'w-desc') $('#w-n').textContent = t.value.length; }
     if (t.id === 'c-text') { ui.draftComment = t.value; $('#c-n').textContent = t.value.length; }
     if (t.dataset.cq !== undefined) { ui.cq = t.value; const q = t.value.trim().toLowerCase(); $('#c-results').innerHTML = AC.commResults(AC.COMMUNITIES.filter(x => !q || `${x.s} ${x.d}`.toLowerCase().includes(q))); }
   });
@@ -268,6 +284,7 @@
   document.addEventListener('change', e => {
     const t = e.target;
     if (t.dataset.filter && t.dataset.filter !== 'q') { ui.f[t.dataset.filter] = t.value; keepRender(); $('#' + t.id)?.focus(); }
+    if (t.dataset.closed !== undefined) { ui.showClosed = t.checked; keepRender(); $('[data-closed]')?.focus(); }
     if (t.dataset.rank !== undefined) { ui.rank = +t.value; keepRender(); $('#rank-p')?.focus(); }
     if (t.dataset.mis) { ui.mis[t.dataset.mis] = t.value; keepRender(); $('#' + t.id)?.focus(); }
     if (t.dataset.board) { ui[t.dataset.board] = t.dataset.board === 'period' ? +t.value : t.value; keepRender(); $('#' + t.id)?.focus(); }

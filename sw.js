@@ -1,4 +1,4 @@
-const CACHE = 'alertcom-v1';
+const CACHE = 'alertcom-v2';
 const SHELL = ['./', 'index.html', 'css/styles.css', 'css/landing.css', 'js/data.js', 'js/store.js', 'js/views.js', 'js/landing.js', 'js/app.js', 'assets/favicon.svg'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));

@@ -43,8 +43,8 @@
       <div id="l-ticket-slot">${AC.ticket()}</div>
     </section>
 
-    <section class="l-route-sec" aria-labelledby="l-pasos"><p class="l-num">02</p><h2 id="l-pasos">Cuatro paradas, de lo que viste al aviso</h2>
-      <ol class="l-stops"><li><b>Categoría</b><span>Agua, Electricidad, Saneamiento o Seguridad.</span></li><li><b>Descripción</b><span>Qué viste y cuándo. La foto puede esperar.</span></li><li><b>Ubicación</b><span>Marca el mapa o escribe “frente al parque”.</span></li><li><b>Revisión</b><span>Comprueba si alguien ya lo avisó y envía.</span></li></ol>
+    <section class="l-route-sec" aria-labelledby="l-pasos"><p class="l-num">02</p><h2 id="l-pasos">Tres paradas, de lo que viste al aviso</h2>
+      <ol class="l-stops"><li><b>Qué pasó</b><span>Agua, Electricidad, Saneamiento o Seguridad, y qué viste. La foto puede esperar.</span></li><li><b>Dónde</b><span>Toca el mapa y la dirección se completa sola, o escribe “frente al parque”.</span></li><li><b>Revisión</b><span>Comprueba si alguien ya lo avisó y envía.</span></li></ol>
     </section>
 
     <section class="l-people" aria-labelledby="l-perfiles"><p class="l-num">03</p><h2 id="l-perfiles">Una misma calle, tres formas de estar en ella</h2>

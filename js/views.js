@@ -33,7 +33,7 @@
   AC.sectorsOf = d => AC.COMMUNITIES.filter(c => c.d === d).map(c => c.s);
   const head = (t, sub = '', right = '') => `<div class="page-head"><div><h1 tabindex="-1">${t}</h1>${sub ? `<p class="muted">${sub}</p>` : ''}</div>${right}</div>`;
 
-  const card = i => `<article class="card inc" data-id="${esc(i.id)}">
+  const card = i => `<article class="card inc ${AC.CATS[i.cat].c}" data-id="${esc(i.id)}">
     <div class="row wrap">${catBadge(i.cat)}<span class="origin">${i.origin === 'Vecino' ? 'Aviso de vecino' : ic('shield') + 'Emisor autorizado (demo)'}</span></div>
     <h3><a href="#/incidente/${esc(i.id)}">${esc(i.title)}</a></h3>
     <p class="meta">${ic('pin')}<span>${esc(i.address || i.ref)} · ${esc(i.sector)}, ${esc(i.district)} · ${rel(i.createdAt)}</span></p>
@@ -53,7 +53,8 @@
       if (u.zona === 'sector' && (i.district !== c.d || i.sector !== c.s)) return false;
       if (u.zona === 'distrito' && i.district !== c.d) return false;
       if (u.fecha && now - new Date(i.createdAt) > +u.fecha * 864e5) return false;
-      if (u.estado && i.status !== u.estado) return false;
+      if (!u.estado && i.status === 'Cerrado') return false;
+      if (u.estado && u.estado !== 'todos' && i.status !== u.estado) return false;
       return !q || `${i.title} ${i.desc} ${i.address} ${i.ref} ${i.sector} ${i.district}`.toLowerCase().includes(q);
     }).sort((a, b) => {
       const w = i => (i.sector === c.s && i.district === c.d ? 0 : i.district === c.d ? 1 : 2);
@@ -64,9 +65,9 @@
   AC.chips = () => {
     const u = AC.ui.f, out = [];
     if (u.cat) out.push(['cat', 'Categoría: ' + AC.CATS[u.cat].n]);
-    if (u.zona !== 'todas') out.push(['zona', u.zona === 'sector' ? 'Zona: mi sector' : 'Zona: mi distrito']);
+    if (u.zona !== 'sector') out.push(['zona', u.zona === 'todas' ? 'Zona: todas' : 'Zona: mi distrito']);
     if (u.fecha) out.push(['fecha', u.fecha === '1' ? 'Fecha: 24 horas' : `Fecha: ${u.fecha} días`]);
-    if (u.estado) out.push(['estado', 'Estado: ' + u.estado]);
+    if (u.estado) out.push(['estado', u.estado === 'todos' ? 'Estado: incluye cerrados' : 'Estado: ' + u.estado]);
     if (u.q.trim()) out.push(['q', 'Búsqueda: ' + u.q.trim()]);
     return out;
   };
@@ -74,7 +75,8 @@
   AC.results = () => {
     const list = AC.filtered(), chips = AC.chips();
     const chipHtml = chips.length ? `<div class="chips" aria-label="Filtros activos">${chips.map(([k, l]) => `<button class="chip" data-action="chip-off" data-k="${k}" aria-label="Quitar filtro ${esc(l)}">${esc(l)} ×</button>`).join('')}<button class="link" data-action="clear-filters">Limpiar filtros</button></div>` : '';
-    const empt = empty(chips.length ? 'Ningún aviso coincide con estos filtros. Esto no significa que no exista riesgo en la zona.' : 'No hay avisos registrados en esta zona. Esto no significa que no exista riesgo.', chips.length ? '<button class="btn" data-action="clear-filters">Limpiar filtros</button>' : '<a class="btn primary" href="#/reportar">Reportar incidencia</a>');
+    const wide = AC.ui.f.zona === 'sector' ? '<button class="btn" data-action="zona-distrito">Ver todo mi distrito</button>' : '';
+    const empt = empty(chips.length ? 'Ningún aviso coincide con estos filtros. Esto no significa que no exista riesgo en la zona.' : 'No hay avisos activos registrados en esta zona. Esto no significa que no exista riesgo.', chips.length ? '<button class="btn" data-action="clear-filters">Limpiar filtros</button>' : `<div class="row wrap center">${wide}<a class="btn primary" href="#/reportar">Reportar incidencia</a></div>`);
     let body;
     if (AC.ui.view === 'mapa' && AC.s.mapFail) body = `<div class="notice warn" role="alert">El mapa no se pudo cargar. Usa la lista: tiene las mismas referencias.</div><div class="grid-cards">${list.map(card).join('') || empt}</div>`;
     else if (AC.ui.view === 'mapa') {
@@ -91,28 +93,35 @@
     return `${head(`Hola, ${esc(AC.s.alias)}`, '¿Qué incidencia reportarás hoy?', `<a class="btn primary hide-d" href="#/reportar">${ic('plus')}Reportar</a>`)}
     <div class="row community"><span>${ic('pin')} ${esc(c.s)}, ${esc(c.d)}</span><a href="#/comunidad">Cambiar comunidad</a></div>
     <label class="lbl" for="q">Buscar por lugar o descripción</label><input id="q" class="input" type="search" data-filter="q" value="${esc(u.q)}" placeholder="Busca en tu comunidad">
-    <div class="row between sec"><h2>Categorías</h2><a href="#/ranking">Ver ranking</a></div>
+    <div class="row between sec"><h2>Categorías</h2><a href="#/ranking">Ver prioridades</a></div>
     <div class="cats" role="group" aria-label="Filtrar por categoría">${Object.entries(AC.CATS).map(([k, x]) => `<button class="cat ${x.c} ${u.cat === k ? 'on' : ''}" aria-pressed="${u.cat === k}" data-action="filter-cat" data-v="${k}">${ic(x.i, 'lg')}${x.n}</button>`).join('')}</div>
-    <div class="filters">
-      <div><label class="lbl" for="f-zona">Zona</label><select id="f-zona" class="input" data-filter="zona">${opts([['todas', 'Todas'], ['sector', 'Mi sector'], ['distrito', 'Mi distrito']], u.zona)}</select></div>
+    <details class="more-f" ${u.zona !== 'sector' || u.fecha || u.estado ? 'open' : ''}><summary>Más filtros: zona, fecha y estado</summary><div class="filters">
+      <div><label class="lbl" for="f-zona">Zona</label><select id="f-zona" class="input" data-filter="zona">${opts([['sector', 'Mi sector'], ['distrito', 'Mi distrito'], ['todas', 'Todas las zonas']], u.zona)}</select></div>
       <div><label class="lbl" for="f-fecha">Fecha</label><select id="f-fecha" class="input" data-filter="fecha">${opts([['', 'Cualquiera'], ['1', 'Últimas 24 horas'], ['7', 'Últimos 7 días'], ['30', 'Últimos 30 días']], u.fecha)}</select></div>
-      <div><label class="lbl" for="f-estado">Estado</label><select id="f-estado" class="input" data-filter="estado">${opts([['', 'Todos'], ...AC.STATES], u.estado)}</select></div>
-    </div>
-    <div class="row between sec"><h2>Incidencias cerca de ti</h2><div class="seg" role="group" aria-label="Vista de resultados"><button data-action="view" data-v="lista" aria-pressed="${AC.ui.view === 'lista'}">Lista</button><button data-action="view" data-v="mapa" aria-pressed="${AC.ui.view === 'mapa'}">Mapa</button></div></div>
+      <div><label class="lbl" for="f-estado">Estado</label><select id="f-estado" class="input" data-filter="estado">${opts([['', 'Activos'], ['todos', 'Todos, incluidos cerrados'], ...AC.STATES], u.estado)}</select></div>
+    </div></details>
+    <div class="row between sec"><h2>${u.zona === 'sector' ? `Incidencias en ${esc(c.s)}` : u.zona === 'distrito' ? `Incidencias en ${esc(c.d)}` : 'Incidencias en todas las zonas'}</h2><div class="seg" role="group" aria-label="Vista de resultados"><button data-action="view" data-v="lista" aria-pressed="${AC.ui.view === 'lista'}">Lista</button><button data-action="view" data-v="mapa" aria-pressed="${AC.ui.view === 'mapa'}">Mapa</button></div></div>
     <div id="results" aria-live="polite">${AC.results()}</div>`;
   };
 
   V.feed = () => {
-    const t = AC.ui.feed, list = AC.s.incidents.filter(i => t === 'todos' || (t === 'auth' ? i.origin !== 'Vecino' : i.origin === 'Vecino')).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-    return `${head('Feed comunitario', 'Publicaciones de vecinos y de emisores autorizados, siempre identificadas.')}
-    <div class="seg mb" role="group" aria-label="Origen">${[['todos', 'Todos'], ['vecinos', 'Vecinos'], ['auth', 'Autorizados']].map(([v, l]) => `<button data-action="feed" data-v="${v}" aria-pressed="${t === v}">${l}</button>`).join('')}</div>
-    <div class="grid-cards">${list.map(card).join('') || empty('No hay publicaciones de este origen.')}</div>`;
+    const t = AC.ui.feed, z = AC.ui.feedZona, c = AC.s.community;
+    const list = AC.s.incidents.filter(i => (t === 'todos' || (t === 'auth' ? i.origin !== 'Vecino' : i.origin === 'Vecino'))
+      && (z === 'todas' || (i.district === c.d && (z === 'distrito' || i.sector === c.s)))
+      && (AC.ui.showClosed || i.status !== 'Cerrado')).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    return `${head('Feed comunitario', `Publicaciones de vecinos y de emisores autorizados de ${z === 'sector' ? esc(c.s) : z === 'distrito' ? esc(c.d) : 'todas las zonas'}, siempre identificadas.`)}
+    <div class="scope"><div class="seg" role="group" aria-label="Zona del feed">${[['sector', 'Mi sector'], ['distrito', 'Mi distrito'], ['todas', 'Todas']].map(([v, l]) => `<button data-action="feed-zona" data-v="${v}" aria-pressed="${z === v}">${l}</button>`).join('')}</div>
+    <div class="seg" role="group" aria-label="Origen">${[['todos', 'Todos'], ['vecinos', 'Vecinos'], ['auth', 'Autorizados']].map(([v, l]) => `<button data-action="feed" data-v="${v}" aria-pressed="${t === v}">${l}</button>`).join('')}</div>
+    <label class="switch"><input type="checkbox" data-closed ${AC.ui.showClosed ? 'checked' : ''}> Mostrar cerrados</label></div>
+    <div class="grid-cards">${list.map(card).join('') || empty('No hay publicaciones activas con estos criterios.', z !== 'todas' ? '<button class="btn" data-action="feed-zona" data-v="todas">Ver todas las zonas</button>' : '')}</div>`;
   };
 
   V.ranking = () => {
-    const days = AC.ui.rank, list = AC.s.incidents.filter(i => !days || Date.now() - new Date(i.createdAt) <= days * 864e5).sort((a, b) => b.votes - a.votes);
-    return `${head('Ranking comunitario', 'Ordenado por apoyos de vecinos. No indica prioridad operativa, veracidad ni promesa de atención.')}
-    <label class="lbl" for="rank-p">Periodo</label><select id="rank-p" class="input narrow" data-rank>${opts([[1, 'Últimas 24 horas'], [7, 'Últimos 7 días'], [0, 'Todo']], days)}</select>
+    const days = AC.ui.rank, c = AC.s.community;
+    const list = AC.s.incidents.filter(i => i.district === c.d && (AC.ui.showClosed || i.status !== 'Cerrado') && (!days || Date.now() - new Date(i.createdAt) <= days * 864e5)).sort((a, b) => b.votes - a.votes);
+    return `${head('Prioridades de la comunidad', `Avisos de ${esc(c.d)} más apoyados por los vecinos. Es una prioridad comunitaria. No indica prioridad operativa, veracidad ni promesa de atención.`)}
+    <div class="scope"><div><label class="lbl" for="rank-p">Periodo</label><select id="rank-p" class="input narrow" data-rank>${opts([[1, 'Últimas 24 horas'], [7, 'Últimos 7 días'], [0, 'Todo']], days)}</select></div>
+    <label class="switch"><input type="checkbox" data-closed ${AC.ui.showClosed ? 'checked' : ''}> Mostrar cerrados</label></div>
     <ol class="rank">${list.map(i => `<li class="card"><div>${catBadge(i.cat)} <a href="#/incidente/${esc(i.id)}">${esc(i.title)}</a><p class="muted small">${esc(i.sector)}, ${esc(i.district)} · Estado: ${esc(i.status)}</p></div><span class="votes">${ic('thumb')}${i.votes}<span class="sr"> apoyos</span></span></li>`).join('') || `<li>${empty('Sin avisos en este periodo.')}</li>`}</ol>`;
   };
 
@@ -132,8 +141,8 @@
         <p class="big-n" id="vote-count">${i.votes} <span>apoyos comunitarios</span></p><p class="muted small">Un apoyo visibiliza el aviso. No es observación directa, verificación oficial ni promesa de atención.</p>
         <div class="row wrap"><button class="btn ${voted ? 'on' : 'primary'}" data-action="vote" data-id="${esc(id)}" aria-pressed="${voted}">${ic('thumb')}${voted ? 'Retirar apoyo' : 'Apoyar'}</button>
         <button class="btn" data-action="follow" data-id="${esc(id)}" aria-pressed="${fol}">${ic('bell')}${fol ? 'Dejar de seguir' : 'Seguir'}</button>
-        <button class="btn" data-action="share" data-id="${esc(id)}">${ic('share')}Compartir</button><button class="btn" data-action="flag" data-id="${esc(id)}">${ic('flag')}Informar problema</button>
         ${i.mine ? `<a class="btn" href="#/incidente/${esc(id)}/editar">Corregir mi reporte</a>` : ''}</div>
+        <div class="secondary-acts"><button class="link" data-action="share" data-id="${esc(id)}">${ic('share')}Compartir</button><button class="link" data-action="flag" data-id="${esc(id)}">${ic('flag')}Informar problema</button></div>
         ${fol ? '<p class="ok small" id="follow-state">Sigues este incidente. Lo encontrarás en Mis Reportes › Seguidos.</p>' : ''}
       </section></div>
     <div class="col">
@@ -157,43 +166,43 @@
   };
 
   V.wizard = () => {
-    const W = AC.ui.W, names = ['Categoría', 'Descripción', 'Ubicación', 'Revisión'], s = W.step;
-    const top = `<div class="page-head"><a class="btn icon" href="#/inicio" aria-label="Salir del reporte">${ic('back')}</a><div class="grow"><h1 tabindex="-1">Nueva incidencia</h1><p class="muted">Paso ${s} de 4 · ${names[s - 1]}</p></div><button class="btn icon" data-action="guide" aria-label="Abrir guía de reporte">${ic('help')}</button></div>
-    <div class="bar" role="progressbar" aria-label="Progreso del reporte" aria-valuemin="1" aria-valuemax="4" aria-valuenow="${s}"><span style="width:${s * 25}%"></span></div>`;
+    const W = AC.ui.W, names = ['Qué pasó', 'Dónde', 'Revisión'], s = W.step;
+    const top = `<div class="page-head"><a class="btn icon" href="#/inicio" aria-label="Salir del reporte">${ic('back')}</a><div class="grow"><h1 tabindex="-1">Nueva incidencia</h1><p class="muted">Paso ${s} de 3 · ${names[s - 1]}</p></div><button class="btn icon" data-action="guide" aria-label="Abrir guía de reporte">${ic('help')}</button></div>
+    <div class="bar" role="progressbar" aria-label="Progreso del reporte" aria-valuemin="1" aria-valuemax="3" aria-valuenow="${s}"><span style="width:${Math.round(s / 3 * 100)}%"></span></div>`;
     let body = '';
-    if (s === 1) body = `<fieldset class="card"><legend>¿Qué tipo de incidencia es?</legend><div class="cats" id="w-cat" role="radiogroup" aria-describedby="w-cat-err">${Object.entries(AC.CATS).map(([k, x]) => `<button class="cat ${x.c} ${W.cat === k ? 'on' : ''}" role="radio" aria-checked="${W.cat === k}" data-action="w-cat" data-v="${k}">${ic(x.i, 'lg')}${x.n}</button>`).join('')}</div><p class="err" id="w-cat-err"></p></fieldset>`;
-    if (s === 2) body = `<div class="card form"><h2>Describe lo que observaste</h2>
-      <label class="lbl" for="w-desc">Descripción *</label><textarea id="w-desc" class="input" rows="4" data-w="desc" aria-required="true" aria-describedby="w-desc-help w-desc-err">${esc(W.desc)}</textarea>
+    if (s === 1) body = `<fieldset class="card"><legend>¿Qué tipo de incidencia es?</legend><div class="cats" id="w-cat" role="radiogroup" aria-describedby="w-cat-err">${Object.entries(AC.CATS).map(([k, x]) => `<button class="cat ${x.c} ${W.cat === k ? 'on' : ''}" role="radio" aria-checked="${W.cat === k}" data-action="w-cat" data-v="${k}">${ic(x.i, 'lg')}${x.n}</button>`).join('')}</div><p class="err" id="w-cat-err"></p></fieldset>
+      <div class="card form"><h2>Cuenta lo que viste</h2>
+      <label class="lbl" for="w-desc">Descripción *</label><textarea id="w-desc" class="input" rows="4" data-w="desc" aria-required="true" aria-describedby="w-desc-ex w-desc-help w-desc-err" placeholder="Ej.: Sale agua de la vereda desde las 7 a. m. y ya llega a la pista">${esc(W.desc)}</textarea>
+      <p class="ex" id="w-desc-ex">Ejemplo: «Sale agua de la vereda desde las 7 a. m. y ya llega a la pista».</p>
       <p class="muted small" id="w-desc-help"><span id="w-n">${W.desc.length}</span>/500 · Mínimo 10 caracteres. No incluyas nombres ni datos privados de otras personas.</p><p class="err" id="w-desc-err"></p>
-      <label class="lbl" for="w-event">¿Cuándo ocurrió? *</label><input id="w-event" class="input" type="datetime-local" data-w="eventAt" value="${esc(W.eventAt)}" aria-describedby="w-event-help w-event-err"><p class="muted small" id="w-event-help">Es la hora del hecho. La hora de registro se guarda aparte al enviar.</p><p class="err" id="w-event-err"></p>
-      <h2>Fotografía (opcional)</h2><div class="notice warn">No te expongas para tomar una foto. Tu aviso vale igual sin ella.</div>
-      ${W.photo ? `<img class="evid" src="${esc(W.photo)}" alt="Vista previa de la foto adjunta"><button class="btn" data-action="w-photo-rm">Retirar foto</button>` : `<label class="lbl" for="w-photo">Adjuntar JPG o PNG (máximo 5 MB)</label><input id="w-photo" class="input" type="file" accept="image/jpeg,image/png" aria-describedby="w-photo-err">`}<p class="err" id="w-photo-err"></p>
-      ${W.photo ? '' : '<button class="btn" data-action="w-nophoto">Continuar sin foto</button>'}</div>`;
-    if (s === 3) {
+      <label class="lbl" for="w-event">¿Cuándo ocurrió? *</label><input id="w-event" class="input" type="datetime-local" data-w="eventAt" value="${esc(W.eventAt)}" aria-describedby="w-event-help w-event-err"><p class="muted small" id="w-event-help">Ya tiene la hora actual; cámbiala solo si pasó antes. La hora de registro se guarda aparte.</p><p class="err" id="w-event-err"></p>
+      <h2>Fotografía (opcional)</h2><div class="notice warn">No te expongas para tomar una foto. Tu aviso vale igual sin ella: si no tienes foto, solo pulsa Continuar.</div>
+      ${W.photo ? `<img class="evid" src="${esc(W.photo)}" alt="Vista previa de la foto adjunta"><button class="btn" data-action="w-photo-rm">Retirar foto</button>` : `<label class="lbl" for="w-photo">Adjuntar JPG o PNG (máximo 5 MB)</label><input id="w-photo" class="input" type="file" accept="image/jpeg,image/png" aria-describedby="w-photo-err">`}<p class="err" id="w-photo-err"></p></div>`;
+    if (s === 2) {
       const p = W.point;
-      body = `<div class="card form"><h2>Selecciona la ubicación</h2><p class="muted">Elige un punto o indica una dirección. No solicitamos GPS.</p>
+      body = `<div class="card form"><h2>¿Dónde ocurrió?</h2><p class="muted">Toca el mapa y la dirección se completa sola, o escríbela. No solicitamos GPS.</p>
       <div class="seg mb" role="group" aria-label="Forma de indicar el lugar"><button data-action="w-mode" data-v="mapa" aria-pressed="${W.mode === 'mapa'}">Mapa manual</button><button data-action="w-mode" data-v="texto" aria-pressed="${W.mode === 'texto'}">Por escrito</button></div>
       ${W.mode === 'mapa' ? (AC.s.mapFail ? '<div class="notice warn" role="alert">El mapa no cargó. Elige “Por escrito” para continuar con una ubicación aproximada.</div>' : `<div class="map pick"><svg id="w-map" viewBox="0 0 100 60" tabindex="0" role="application" aria-label="Mapa manual. Haz clic o usa las flechas para mover el punto.">${mapBase(p ? marker(p.x, p.y, W.pointOk ? '#166534' : '#1F2937') : '')}</svg><span class="map-note">Mapa ilustrativo · sin GPS</span></div>
-      <p class="muted small" id="w-point">${p ? `Punto seleccionado (${Math.round(p.x)}, ${Math.round(p.y)}). ${W.pointOk ? 'Confirmado.' : 'Falta confirmar.'}` : 'Aún no hay punto. Haz clic en el mapa o pulsa una flecha con el mapa enfocado.'}</p>
+      <p class="muted small" id="w-point">${p ? `Punto seleccionado (${Math.round(p.x)}, ${Math.round(p.y)}). ${W.pointOk ? 'Confirmado.' : 'Puedes moverlo; se confirma al continuar.'}` : 'Aún no hay punto. Haz clic en el mapa o pulsa una flecha con el mapa enfocado.'}</p>
       <button class="btn" data-action="w-confirm" ${p ? '' : 'disabled'}>${ic('check')}${W.pointOk ? 'Ubicación confirmada' : 'Confirmar ubicación'}</button>`) : '<div class="notice">La ubicación se marcará como aproximada.</div>'}
       <p class="err" id="w-map-err"></p>
       <div class="two-f"><div><label class="lbl" for="w-district">Distrito *</label><select id="w-district" class="input" data-w="district">${opts(districts(), W.district)}</select></div>
       <div><label class="lbl" for="w-sector">Sector *</label><select id="w-sector" class="input" data-w="sector">${opts(AC.sectorsOf(W.district), W.sector)}</select></div></div>
-      <label class="lbl" for="w-address">Dirección o lugar</label><input id="w-address" class="input" data-w="address" value="${esc(W.address)}" placeholder="Av. Los Pinos con Jr. Las Flores" aria-describedby="w-address-err"><p class="err" id="w-address-err"></p>
-      <label class="lbl" for="w-ref">Referencia</label><input id="w-ref" class="input" data-w="ref" value="${esc(W.ref)}" placeholder="Frente al parque, piso 3, junto a la escalera">
-      <p class="muted small">Indica un lugar de referencia, no tu domicilio.</p></div>`;
+      <label class="lbl" for="w-address">Dirección o lugar${W.mode === 'mapa' ? '' : ' *'}</label><input id="w-address" class="input" data-w="address" value="${esc(W.address)}" placeholder="Ej.: Av. Los Pinos con Jr. Las Flores" aria-describedby="w-address-help w-address-err">
+      ${W.autoAddr && W.address ? '<p class="auto-note" id="w-address-help">Se completó con el punto del mapa. Puedes corregirla.</p>' : `<p class="ex" id="w-address-help">${W.mode === 'mapa' ? 'Se completa al tocar el mapa. ' : ''}Ejemplo: «Av. Los Pinos con Jr. Las Flores».</p>`}<p class="err" id="w-address-err"></p>
+      <label class="lbl" for="w-ref">Referencia (opcional)</label><input id="w-ref" class="input" data-w="ref" value="${esc(W.ref)}" placeholder="Ej.: frente al parque, junto a la escalera" aria-describedby="w-ref-help">
+      <p class="ex" id="w-ref-help">Ejemplo: «frente al parque». Indica un lugar de referencia, no tu domicilio.</p></div>`;
     }
-    if (s === 4) {
+    if (s === 3) {
       const dups = AC.findDups(W);
       body = `<div class="card form"><h2>Revisa tu reporte</h2><dl class="dl">
-        <dt>Categoría</dt><dd>${AC.CATS[W.cat].n} <button class="link" data-action="w-go" data-v="1">Editar</button></dd>
-        <dt>Descripción</dt><dd>${esc(W.desc)} <button class="link" data-action="w-go" data-v="2">Editar</button></dd>
-        <dt>Hora del hecho</dt><dd>${f(W.eventAt)}</dd><dt>Evidencia</dt><dd>${W.photo ? 'Foto adjunta' : 'Sin foto'} <button class="link" data-action="w-go" data-v="2">Editar</button></dd>
-        <dt>Ubicación</dt><dd>${esc(W.address || W.ref)}, ${esc(W.sector)}, ${esc(W.district)}${W.mode === 'mapa' ? ' · punto en mapa' : ' · aproximada'} <button class="link" data-action="w-go" data-v="3">Editar</button></dd></dl>
+        <dt>Qué pasó</dt><dd>${AC.CATS[W.cat].n}: ${esc(W.desc)} <button class="link" data-action="w-go" data-v="1">Editar</button></dd>
+        <dt>Hora del hecho</dt><dd>${f(W.eventAt)}</dd><dt>Evidencia</dt><dd>${W.photo ? 'Foto adjunta' : 'Sin foto'}</dd>
+        <dt>Ubicación</dt><dd>${esc(W.address || W.ref)}${W.ref && W.address ? ' (' + esc(W.ref) + ')' : ''}, ${esc(W.sector)}, ${esc(W.district)}${W.mode === 'mapa' ? ' · punto en mapa' : ' · aproximada'} <button class="link" data-action="w-go" data-v="2">Editar</button></dd></dl>
       ${dups.length && !W.dupOk ? `<div class="notice warn" id="dups"><h3>¿Es alguno de estos avisos?</h3><ul class="plain">${dups.map(d => `<li><a href="#/incidente/${esc(d.id)}">${esc(d.title)}</a> <span class="muted small">${esc(d.address)} · ${rel(d.createdAt)}</span></li>`).join('')}</ul><p class="small">Si es el mismo, ábrelo y apóyalo para no duplicarlo.</p><button class="btn" data-action="w-dup-ok">Es otro incidente</button></div>` : ''}
       <p class="err" id="w-send-err"></p><p class="muted small">Se mostrará “Recibido” solo cuando la plataforma confirme el envío.</p></div>`;
     }
-    const next = s < 4 ? `<button class="btn primary" data-action="w-next">Continuar</button>` : `<button class="btn primary" data-action="w-send">${AC.online() ? 'Enviar reporte' : 'Guardar como pendiente'}</button>`;
+    const next = s < 3 ? `<button class="btn primary" data-action="w-next">Continuar</button>` : `<button class="btn primary" data-action="w-send">${AC.online() ? 'Enviar reporte' : 'Guardar como pendiente'}</button>`;
     return `<div class="wizard">${top}${body}<div class="row actions">${s > 1 ? '<button class="btn" data-action="w-back">Atrás</button>' : ''}${next}</div><button class="link center" data-action="w-draft">Guardar borrador</button></div>`;
   };
 
@@ -255,14 +264,14 @@
 
   V.perfil = () => `${head('Perfil', 'Tu alias es público. Tu correo no se muestra a otros vecinos.')}
     <div class="two"><section class="card form"><h2>Datos de demostración</h2><label class="lbl" for="alias">Alias público</label><input id="alias" class="input" maxlength="24" value="${esc(AC.s.alias)}" aria-describedby="alias-err"><p class="err" id="alias-err"></p><button class="btn primary" data-action="save-alias">Guardar alias</button></section>
-    <section class="card"><h2>Más opciones</h2><ul class="plain links"><li><a href="#/alertas">${ic('bell')}Notificaciones y zonas</a></li><li><a href="#/ranking">${ic('trophy')}Ranking comunitario</a></li><li><a href="#/comunidad">${ic('users')}Comunidad y tablero</a></li><li><a href="#/respuesta">${ic('shield')}Bandeja de respuesta</a></li><li><a href="#/pendientes">${ic('queue')}Pendientes y borradores</a></li><li><button class="link" data-action="guide">${ic('help')}Cómo funciona</button></li></ul></section></div>
+    <section class="card"><h2>Más opciones</h2><ul class="plain links"><li><a href="#/alertas">${ic('bell')}Notificaciones y zonas</a></li><li><a href="#/ranking">${ic('trophy')}Prioridades de la comunidad</a></li><li><a href="#/comunidad">${ic('users')}Comunidad y tablero</a></li><li><a href="#/respuesta">${ic('shield')}Bandeja de respuesta</a></li><li><a href="#/pendientes">${ic('queue')}Pendientes y borradores</a></li><li><button class="link" data-action="guide">${ic('help')}Cómo funciona</button></li></ul></section></div>
     <section class="card"><h2>Reiniciar la demostración</h2><p class="muted">Borra los datos guardados en este navegador y vuelve a los avisos de ejemplo.</p><button class="btn" data-action="reset">Reiniciar datos</button></section>`;
 
   V.guide = () => {
     const saved = AC.s.guideAt, offline = !AC.online();
     return `<div class="dlg-head"><h2 id="dlg-title">Cómo funciona AlertCom</h2><button class="btn icon" data-action="dlg-close" aria-label="Cerrar guía">×</button></div>
     ${offline && saved ? `<p class="notice" id="guide-copy">Estás sin conexión. Copia guardada el ${f(saved)}.</p>` : ''}
-    <ol class="steps compact"><li><b>Categoría.</b> Elige el tipo de incidente.</li><li><b>Descripción.</b> Cuenta qué viste y cuándo. <strong>La foto es opcional.</strong></li><li><b>Ubicación.</b> Marca el mapa o escribe una referencia. No pedimos GPS.</li><li><b>Revisión.</b> Corrige lo necesario y envía.</li></ol>
+    <ol class="steps compact"><li><b>Qué pasó.</b> Elige el tipo de incidente y cuenta qué viste y cuándo. <strong>La foto es opcional.</strong></li><li><b>Dónde.</b> Toca el mapa y la dirección se completa sola, o escríbela. No pedimos GPS.</li><li><b>Revisión.</b> Corrige lo necesario y envía.</li></ol>
     <div class="notice danger"><strong>Si el peligro continúa:</strong> prioriza tu integridad, aléjate y usa el canal oficial: 105 Policía, 116 Bomberos, 106 SAMU.</div>
     <p class="muted small">AlertCom es un canal comunitario complementario: no reemplaza a las centrales de emergencia, no despacha unidades y sus apoyos no certifican la veracidad de un aviso. Sin internet solo conserva tu reporte en este dispositivo.</p>
     <button class="btn primary" data-action="dlg-close">Entendido</button>`;
